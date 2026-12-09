@@ -1,0 +1,6 @@
+{
+  "name": "Kejora Brand & Loading Screen Studio",
+  "description": "Sistem identitas logo vektor Kejora dan pratinjau interaktif layar loading animasi untuk aplikasi teknologi dan inovasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
