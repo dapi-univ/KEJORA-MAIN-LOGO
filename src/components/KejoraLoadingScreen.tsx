@@ -1,13 +1,19 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
+  BladeTextureMode,
+  computeHorizontalTextureFrame,
+  getTexturePreset,
   getVariantViewBox,
   KEJORA_BLADE_PATH,
   KEJORA_GLYPHS,
   LogoPalette,
+  LogoTextureId,
   LogoVariant,
   MONOGRAM_BLADE_PATH,
   NAVBAR_BLADE_PATH,
+  resolveTextureBladeColor,
   TECHNOLOGIES_PATHS,
+  TextureAdjust,
 } from './KejoraLogo';
 
 export type LoadingAnimationStyle = 'sweep' | 'trace' | 'stagger' | 'orbit';
@@ -16,6 +22,9 @@ export type ProgressMode = 'determinate' | 'indeterminate' | 'minimal';
 export interface KejoraLoadingScreenProps {
   variant: LogoVariant;
   palette: LogoPalette;
+  textureId?: LogoTextureId;
+  bladeTextureMode?: BladeTextureMode;
+  textureAdjust?: TextureAdjust;
   animationStyle: LoadingAnimationStyle;
   progressMode: ProgressMode;
   statusLabel: string;
@@ -51,6 +60,9 @@ const SCALE_WIDTH: Record<
 export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
   variant,
   palette,
+  textureId = 'none',
+  bladeTextureMode = 'curated',
+  textureAdjust,
   animationStyle,
   progressMode,
   statusLabel,
@@ -62,7 +74,17 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
   onComplete,
 }) => {
   const uniqueId = useId().replace(/:/g, '');
+  const sheenGradRef = useRef<SVGLinearGradientElement | null>(null);
   const [progress, setProgress] = useState(0);
+
+  const texture = getTexturePreset(textureId);
+  const bladeUsesTexture = Boolean(texture && bladeTextureMode === 'texture');
+  const resolvedBladeAccent = resolveTextureBladeColor(
+    texture,
+    bladeTextureMode,
+    palette.blade,
+    !palette.isDark
+  );
 
   useEffect(() => {
     if (progressMode !== 'determinate') {
@@ -95,7 +117,7 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
 
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [progressMode, speed, replayKey, animationStyle, variant, onComplete]);
+  }, [progressMode, speed, replayKey, animationStyle, variant, textureId, bladeTextureMode, onComplete]);
 
   const dur = (baseMs: number) => `${Math.round(baseMs / speed)}ms`;
   const { width: viewBoxWidth, height: viewBoxHeight, viewBox } = getVariantViewBox(variant);
@@ -112,17 +134,72 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
   const sheenGradientId = `kejora-sheen-${uniqueId}`;
   const logoMaskId = `kejora-mask-${uniqueId}`;
   const bladeClipId = `kejora-blade-clip-${uniqueId}`;
+  const liftFilterId = `kejora-lift-${uniqueId}`;
+  const rootTexPatId = `kejora-root-tex-${uniqueId}`;
+  const monoKTexPatId = `kejora-monok-tex-${uniqueId}`;
+  const stackedBladeTexPatId = `kejora-stblade-tex-${uniqueId}`;
+  const stackedKTexPatId = `kejora-stk-tex-${uniqueId}`;
+
+  const rimStroke = palette.isDark ? 'rgba(255,255,255,0.22)' : 'rgba(9,9,11,0.16)';
 
   const useBladeClip = animationStyle === 'sweep' || animationStyle === 'stagger';
   const bladeClipDelay = animationStyle === 'stagger' ? dur(440) : dur(50);
   const bladeClipDuration = animationStyle === 'stagger' ? dur(640) : dur(760);
 
-  const sheenDelay =
-    animationStyle === 'orbit'
-      ? dur(580)
-      : animationStyle === 'trace'
-        ? dur(1550)
-        : dur(1220);
+  const sheenDelayMs = Math.round(
+    (animationStyle === 'orbit' ? 580 : animationStyle === 'trace' ? 1550 : 1220) / speed
+  );
+  const sheenCycleMs = Math.round((animationStyle === 'orbit' ? 1950 : 2400) / speed);
+  const sheenSweepMs = Math.round(sheenCycleMs * 0.72);
+  const sheenBeamWidth = isMonogram ? 110 : isStacked ? 160 : 210;
+  const sheenTravel = viewBoxWidth + sheenBeamWidth + 80;
+
+  // Drive diagonal specular sheen via gradientTransform on a static full-viewBox rect
+  // (avoids Chromium GPU layer-promotion vertical seam artifacts inside SVG <mask>)
+  useEffect(() => {
+    const grad = sheenGradRef.current;
+    if (!grad) return;
+    grad.setAttribute('gradientTransform', 'translate(0 0)');
+
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    const startTime = performance.now();
+    let frameId = 0;
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      if (elapsed >= sheenDelayMs) {
+        const cycleElapsed = (elapsed - sheenDelayMs) % sheenCycleMs;
+        if (cycleElapsed <= sheenSweepMs) {
+          const t = cycleElapsed / sheenSweepMs;
+          // Smooth cubic ease-in-out
+          const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+          grad.setAttribute('gradientTransform', `translate(${(eased * sheenTravel).toFixed(2)} 0)`);
+        } else {
+          grad.setAttribute('gradientTransform', `translate(${sheenTravel} 0)`);
+        }
+      }
+      frameId = requestAnimationFrame(step);
+    };
+
+    frameId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frameId);
+  }, [
+    sheenDelayMs,
+    sheenCycleMs,
+    sheenSweepMs,
+    sheenTravel,
+    replayKey,
+    animationStyle,
+    variant,
+    textureId,
+    bladeTextureMode,
+  ]);
 
   const subWordmarkDelay =
     animationStyle === 'trace'
@@ -137,7 +214,31 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
       ? NAVBAR_BLADE_PATH
       : KEJORA_BLADE_PATH;
 
-  const wordmarkTranslate = isNavbar ? 'translate(44, 42) skewX(-14)' : 'translate(56, 48) skewX(-14)';
+  const wordmarkOffsetX = isNavbar ? 44 : 56;
+  const wordmarkOffsetY = isNavbar ? 42 : 48;
+  const wordmarkTranslate = `translate(${wordmarkOffsetX}, ${wordmarkOffsetY}) skewX(-14)`;
+
+  const texFrame = texture
+    ? computeHorizontalTextureFrame(texture, viewBoxWidth, viewBoxHeight, textureAdjust)
+    : null;
+
+  const renderRotatedImageNode = () =>
+    texture && texFrame ? (
+      <g filter={palette.isDark ? `url(#${liftFilterId})` : undefined}>
+        <g
+          transform={`translate(${viewBoxWidth / 2}, ${viewBoxHeight / 2}) rotate(${texture.rotation}) translate(${-texFrame.originX}, ${-texFrame.originY})`}
+        >
+          <image
+            href={texture.src}
+            x={0}
+            y={0}
+            width={texFrame.drawW}
+            height={texFrame.drawH}
+            preserveAspectRatio="none"
+          />
+        </g>
+      </g>
+    ) : null;
 
   const renderGlyphStyle = (idx: number, baseDelay = 240): React.CSSProperties | undefined => {
     if (animationStyle === 'sweep') {
@@ -164,9 +265,16 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
     return undefined;
   };
 
+  // Determine blade & rail highlight color when texture is active
+  const railAccent = texture
+    ? !palette.isDark
+      ? texture.bladeLight
+      : texture.bladeDark
+    : palette.blade;
+
   return (
     <div
-      key={`${replayKey}-${animationStyle}-${variant}`}
+      key={`${replayKey}-${animationStyle}-${variant}-${textureId}-${bladeTextureMode}`}
       className={`kejora-anim relative flex flex-col items-center justify-center overflow-hidden select-none ${
         fullscreen ? 'fixed inset-0 z-50 min-h-screen w-screen' : 'w-full h-full min-h-[420px]'
       }`}
@@ -175,13 +283,13 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
       aria-live="polite"
       aria-label="Memuat Kejora"
     >
-      {/* Subtle architectural radial glow tied strictly to blade hue */}
+      {/* Subtle architectural radial glow tied strictly to active accent */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
         style={{
           background: palette.isDark
-            ? `radial-gradient(circle at 50% 46%, ${palette.blade}16 0%, transparent 58%)`
+            ? `radial-gradient(circle at 50% 46%, ${railAccent}18 0%, transparent 58%)`
             : 'radial-gradient(circle at 50% 46%, rgba(9,9,11,0.03) 0%, transparent 60%)',
         }}
       />
@@ -216,7 +324,7 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
           viewBox={viewBox}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          className="w-full h-auto overflow-visible"
+          className="w-full h-auto overflow-hidden"
         >
           <defs>
             {/* Cross-browser SVG clipPath for razor-smooth left-to-right blade sweep */}
@@ -237,26 +345,129 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
               />
             </clipPath>
 
-            <linearGradient id={sheenGradientId} x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="white" stopOpacity="0" />
-              <stop offset="45%" stopColor={palette.sheen} stopOpacity="0.85" />
-              <stop offset="55%" stopColor={palette.sheen} stopOpacity="0.85" />
-              <stop offset="100%" stopColor="white" stopOpacity="0" />
+            {/* Inverse-transformed seamless horizontal artwork patterns so every animated letter shares 1 continuous painting */}
+            {texture && (
+              <>
+                {palette.isDark && (
+                  <filter id={liftFilterId} colorInterpolationFilters="sRGB">
+                    <feComponentTransfer>
+                      <feFuncR type="linear" slope="1.05" intercept="0.065" />
+                      <feFuncG type="linear" slope="1.05" intercept="0.065" />
+                      <feFuncB type="linear" slope="1.05" intercept="0.065" />
+                    </feComponentTransfer>
+                  </filter>
+                )}
+                <pattern
+                  id={rootTexPatId}
+                  patternUnits="userSpaceOnUse"
+                  width={viewBoxWidth}
+                  height={viewBoxHeight}
+                >
+                  {renderRotatedImageNode()}
+                </pattern>
+
+                {isMonogram && (
+                  <pattern
+                    id={monoKTexPatId}
+                    patternUnits="userSpaceOnUse"
+                    width={viewBoxWidth}
+                    height={viewBoxHeight}
+                    patternTransform={`scale(${1 / 0.92}) skewX(14) translate(-45, -52)`}
+                  >
+                    {renderRotatedImageNode()}
+                  </pattern>
+                )}
+
+                {isStacked && (
+                  <>
+                    <pattern
+                      id={stackedBladeTexPatId}
+                      patternUnits="userSpaceOnUse"
+                      width={viewBoxWidth}
+                      height={viewBoxHeight}
+                      patternTransform={`scale(${1 / 0.86}) translate(-104, -12)`}
+                    >
+                      {renderRotatedImageNode()}
+                    </pattern>
+                    <pattern
+                      id={stackedKTexPatId}
+                      patternUnits="userSpaceOnUse"
+                      width={viewBoxWidth}
+                      height={viewBoxHeight}
+                      patternTransform={`scale(${1 / 0.92}) skewX(14) translate(-45, -52) scale(${1 / 0.86}) translate(-104, -12)`}
+                    >
+                      {renderRotatedImageNode()}
+                    </pattern>
+                    {KEJORA_GLYPHS.map((glyph, idx) => (
+                      <pattern
+                        key={`st-${glyph.char}`}
+                        id={`kejora-st-g-${idx}-${uniqueId}`}
+                        patternUnits="userSpaceOnUse"
+                        width={viewBoxWidth}
+                        height={viewBoxHeight}
+                        patternTransform={`translate(${-glyph.x}, 0) skewX(14) scale(${1 / 0.56}) translate(-63, -180)`}
+                      >
+                        {renderRotatedImageNode()}
+                      </pattern>
+                    ))}
+                  </>
+                )}
+
+                {!isMonogram && !isStacked &&
+                  KEJORA_GLYPHS.map((glyph, idx) => (
+                    <pattern
+                      key={`g-${glyph.char}`}
+                      id={`kejora-g-${idx}-${uniqueId}`}
+                      patternUnits="userSpaceOnUse"
+                      width={viewBoxWidth}
+                      height={viewBoxHeight}
+                      patternTransform={`translate(${-glyph.x}, 0) skewX(14) translate(${-wordmarkOffsetX}, ${-wordmarkOffsetY})`}
+                    >
+                      {renderRotatedImageNode()}
+                    </pattern>
+                  ))}
+              </>
+            )}
+
+            <linearGradient
+              ref={sheenGradRef}
+              id={sheenGradientId}
+              gradientUnits="userSpaceOnUse"
+              x1={-(sheenBeamWidth + 40)}
+              y1={0}
+              x2={-40}
+              y2={Math.round(viewBoxHeight * 0.25)}
+              spreadMethod="pad"
+              gradientTransform="translate(0 0)"
+            >
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+              <stop offset="26%" stopColor="#FFFFFF" stopOpacity="0" />
+              <stop offset="50%" stopColor="#FFFFFF" stopOpacity={palette.isDark ? 0.36 : 0.56} />
+              <stop offset="74%" stopColor="#FFFFFF" stopOpacity="0" />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
             </linearGradient>
 
-            <mask id={logoMaskId}>
+            <mask
+              id={logoMaskId}
+              maskUnits="userSpaceOnUse"
+              maskContentUnits="userSpaceOnUse"
+              x="0"
+              y="0"
+              width={viewBoxWidth}
+              height={viewBoxHeight}
+            >
               {isMonogram ? (
                 <>
                   <path d={MONOGRAM_BLADE_PATH} fill="white" />
-                  <g transform="translate(52, 52) skewX(-14) scale(0.92)">
+                  <g transform="translate(45, 52) skewX(-14) scale(0.92)">
                     <path d={KEJORA_GLYPHS[0].d} fill="white" fillRule="evenodd" />
                   </g>
                 </>
               ) : isStacked ? (
                 <>
-                  <g transform="translate(102, 14) scale(0.86)">
+                  <g transform="translate(104, 12) scale(0.86)">
                     <path d={MONOGRAM_BLADE_PATH} fill="white" />
-                    <g transform="translate(52, 52) skewX(-14) scale(0.92)">
+                    <g transform="translate(45, 52) skewX(-14) scale(0.92)">
                       <path d={KEJORA_GLYPHS[0].d} fill="white" fillRule="evenodd" />
                     </g>
                   </g>
@@ -319,12 +530,12 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
           {isStacked ? (
             <>
               <g clipPath={useBladeClip ? `url(#${bladeClipId})` : undefined}>
-                <g transform="translate(102, 14) scale(0.86)">
+                <g transform="translate(104, 12) scale(0.86)">
                   <path
                     d={MONOGRAM_BLADE_PATH}
                     pathLength={1}
-                    fill={palette.blade}
-                    stroke={animationStyle === 'trace' ? palette.blade : 'none'}
+                    fill={bladeUsesTexture ? `url(#${stackedBladeTexPatId})` : resolvedBladeAccent}
+                    stroke={animationStyle === 'trace' ? railAccent : 'none'}
                     strokeWidth={animationStyle === 'trace' ? 2 : 0}
                     strokeDasharray={animationStyle === 'trace' ? '1.05 1.05' : undefined}
                     style={
@@ -344,15 +555,21 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
                 </g>
               </g>
 
-              <g transform="translate(102, 14) scale(0.86)">
-                <g transform="translate(52, 52) skewX(-14) scale(0.92)">
+              <g transform="translate(104, 12) scale(0.86)">
+                <g transform="translate(45, 52) skewX(-14) scale(0.92)">
                   <path
                     d={KEJORA_GLYPHS[0].d}
                     pathLength={1}
-                    fill={palette.wordmark}
+                    fill={texture ? `url(#${stackedKTexPatId})` : palette.wordmark}
                     fillRule="evenodd"
-                    stroke={animationStyle === 'trace' ? palette.wordmark : 'none'}
-                    strokeWidth={animationStyle === 'trace' ? 2.4 : 0}
+                    stroke={
+                      animationStyle === 'trace'
+                        ? palette.wordmark
+                        : texture
+                          ? rimStroke
+                          : 'none'
+                    }
+                    strokeWidth={animationStyle === 'trace' ? 2.4 : texture ? 1.4 : 0}
                     strokeDasharray={animationStyle === 'trace' ? '1.05 1.05' : undefined}
                     style={renderGlyphStyle(0, 180)}
                   />
@@ -365,10 +582,16 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
                     <path
                       d={glyph.d}
                       pathLength={1}
-                      fill={palette.wordmark}
+                      fill={texture ? `url(#kejora-st-g-${idx}-${uniqueId})` : palette.wordmark}
                       fillRule="evenodd"
-                      stroke={animationStyle === 'trace' ? palette.wordmark : 'none'}
-                      strokeWidth={animationStyle === 'trace' ? 2.8 : 0}
+                      stroke={
+                        animationStyle === 'trace'
+                          ? palette.wordmark
+                          : texture
+                            ? rimStroke
+                            : 'none'
+                      }
+                      strokeWidth={animationStyle === 'trace' ? 2.8 : texture ? 1.9 : 0}
                       strokeDasharray={animationStyle === 'trace' ? '1.05 1.05' : undefined}
                       style={renderGlyphStyle(idx, 300)}
                     />
@@ -405,8 +628,8 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
                 <path
                   d={bladePath}
                   pathLength={1}
-                  fill={palette.blade}
-                  stroke={animationStyle === 'trace' ? palette.blade : 'none'}
+                  fill={bladeUsesTexture ? `url(#${rootTexPatId})` : resolvedBladeAccent}
+                  stroke={animationStyle === 'trace' ? railAccent : 'none'}
                   strokeWidth={animationStyle === 'trace' ? (isMonogram ? 1.8 : 2.2) : 0}
                   strokeLinejoin="miter"
                   strokeDasharray={animationStyle === 'trace' ? '1.05 1.05' : undefined}
@@ -428,14 +651,20 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
 
               {/* WORDMARK / MONOGRAM GLYPHS */}
               {isMonogram ? (
-                <g transform="translate(52, 52) skewX(-14) scale(0.92)">
+                <g transform="translate(45, 52) skewX(-14) scale(0.92)">
                   <path
                     d={KEJORA_GLYPHS[0].d}
                     pathLength={1}
-                    fill={palette.wordmark}
+                    fill={texture ? `url(#${monoKTexPatId})` : palette.wordmark}
                     fillRule="evenodd"
-                    stroke={animationStyle === 'trace' ? palette.wordmark : 'none'}
-                    strokeWidth={animationStyle === 'trace' ? 2.2 : 0}
+                    stroke={
+                      animationStyle === 'trace'
+                        ? palette.wordmark
+                        : texture
+                          ? rimStroke
+                          : 'none'
+                    }
+                    strokeWidth={animationStyle === 'trace' ? 2.2 : texture ? 1.2 : 0}
                     strokeDasharray={animationStyle === 'trace' ? '1.05 1.05' : undefined}
                     style={renderGlyphStyle(0, 240)}
                   />
@@ -447,10 +676,16 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
                       <path
                         d={glyph.d}
                         pathLength={1}
-                        fill={palette.wordmark}
+                        fill={texture ? `url(#kejora-g-${idx}-${uniqueId})` : palette.wordmark}
                         fillRule="evenodd"
-                        stroke={animationStyle === 'trace' ? palette.wordmark : 'none'}
-                        strokeWidth={animationStyle === 'trace' ? 2.4 : 0}
+                        stroke={
+                          animationStyle === 'trace'
+                            ? palette.wordmark
+                            : texture
+                              ? rimStroke
+                              : 'none'
+                        }
+                        strokeWidth={animationStyle === 'trace' ? 2.4 : texture ? 1.25 : 0}
                         strokeDasharray={animationStyle === 'trace' ? '1.05 1.05' : undefined}
                         style={renderGlyphStyle(idx, 240)}
                       />
@@ -486,20 +721,14 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
             </>
           )}
 
-          {/* CONTINUOUS METALLIC LIGHT SHEEN — Parked strictly off-screen left & invisible until entrance completes */}
+          {/* CONTINUOUS METALLIC LIGHT SHEEN — Static full-viewBox rect + gradientTransform sweep (zero vertical seam artifacts) */}
           <g mask={`url(#${logoMaskId})`} pointerEvents="none">
             <rect
-              x={isMonogram ? -140 : -260}
+              x="0"
               y="0"
-              width={isMonogram ? 110 : 240}
+              width={viewBoxWidth}
               height={viewBoxHeight}
               fill={`url(#${sheenGradientId})`}
-              style={{
-                opacity: 0,
-                animation: `${isMonogram ? 'kejoraSheenSquare' : 'kejoraSheenWide'} ${dur(
-                  animationStyle === 'orbit' ? 1850 : 2200
-                )} cubic-bezier(0.4, 0, 0.2, 1) ${sheenDelay} infinite both`,
-              }}
             />
           </g>
         </svg>
@@ -521,7 +750,7 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
               <div
                 className="h-full origin-left transition-transform duration-100 ease-out"
                 style={{
-                  backgroundColor: palette.blade,
+                  backgroundColor: railAccent,
                   transform: `scaleX(${progress / 100})`,
                 }}
               />
@@ -529,7 +758,7 @@ export const KejoraLoadingScreen: React.FC<KejoraLoadingScreenProps> = ({
               <div
                 className="h-full w-1/2 rounded-full"
                 style={{
-                  backgroundColor: palette.blade,
+                  backgroundColor: railAccent,
                   animation: `kejoraIndeterminateRail ${dur(1400)} cubic-bezier(0.45, 0, 0.55, 1) infinite`,
                 }}
               />

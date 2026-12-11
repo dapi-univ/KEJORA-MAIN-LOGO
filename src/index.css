@@ -105,40 +105,6 @@
   }
 }
 
-@keyframes kejoraSheenWide {
-  0% {
-    opacity: 0;
-    transform: translateX(0);
-  }
-  12% {
-    opacity: 1;
-  }
-  82% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(980px);
-  }
-}
-
-@keyframes kejoraSheenSquare {
-  0% {
-    opacity: 0;
-    transform: translateX(0);
-  }
-  15% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(360px);
-  }
-}
-
 @keyframes kejoraIndeterminateRail {
   0% {
     transform: translateX(-110%) scaleX(0.35);

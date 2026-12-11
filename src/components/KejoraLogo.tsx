@@ -1,6 +1,172 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 export type LogoVariant = 'primary' | 'technologies' | 'navbar' | 'stacked' | 'monogram';
+export type LogoTextureId = 'none' | 'strata-fajar' | 'impasto-bara' | 'awan-kejora' | 'nebula-emas';
+export type BladeTextureMode = 'curated' | 'texture';
+
+export interface TextureAdjust {
+  offsetX: number;
+  offsetY: number;
+  zoomScale: number;
+}
+
+export const DEFAULT_TEXTURE_ADJUST: TextureAdjust = {
+  offsetX: 0,
+  offsetY: 0,
+  zoomScale: 1,
+};
+
+export interface LogoTexturePreset {
+  id: Exclude<LogoTextureId, 'none'>;
+  name: string;
+  shortName: string;
+  tag: string;
+  src: string;
+  rotation: number;
+  naturalWidth: number;
+  naturalHeight: number;
+  /** Horizontal focal center along rotated landscape image (0 = left, 1 = right) */
+  focusU: number;
+  /** Vertical focal center along rotated landscape image (0 = top, 1 = bottom) */
+  focusV: number;
+  /** Default zoom over cover-fit to lock onto the brightest, most legible band */
+  defaultZoom: number;
+  bladeDark: string;
+  bladeLight: string;
+  bladeColorName: string;
+  bladeRationale: string;
+  recommendedPaletteId: string;
+}
+
+export const KEJORA_TEXTURES: LogoTexturePreset[] = [
+  {
+    id: 'strata-fajar',
+    name: 'Strata Fajar',
+    shortName: 'Strata',
+    tag: 'Kontur Topografi · Horizontal',
+    src: '/assets/aistudio/download__1__ec19d285.jpeg',
+    rotation: -90,
+    naturalWidth: 736,
+    naturalHeight: 1308,
+    focusU: 0.44,
+    focusV: 0.66,
+    defaultZoom: 1.65,
+    bladeDark: '#F59E0B',
+    bladeLight: '#B45309',
+    bladeColorName: 'Emas Amber',
+    bladeRationale:
+      'Bilah emas amber menyambung garis punggung hangat di antara lapisan terakota dan biru samudra.',
+    recommendedPaletteId: 'obsidian',
+  },
+  {
+    id: 'impasto-bara',
+    name: 'Impasto Bara',
+    shortName: 'Impasto',
+    tag: 'Lukisan Impasto · Horizontal',
+    src: '/assets/aistudio/download__2__1733b7c9.jpeg',
+    rotation: -90,
+    naturalWidth: 512,
+    naturalHeight: 768,
+    focusU: 0.52,
+    focusV: 0.6,
+    defaultZoom: 1.55,
+    bladeDark: '#F43F5E',
+    bladeLight: '#BE123C',
+    bladeColorName: 'Krimson Bara',
+    bladeRationale:
+      'Bilah krimson menangkap aksen merah tajam yang membelah sapuan emas dan baja arang.',
+    recommendedPaletteId: 'crimson-carbon',
+  },
+  {
+    id: 'awan-kejora',
+    name: 'Awan Kejora',
+    shortName: 'Awan',
+    tag: 'Awan Atmosfer · Horizontal',
+    src: '/assets/aistudio/download__3__ccb446b6.jpeg',
+    rotation: -90,
+    naturalWidth: 736,
+    naturalHeight: 1472,
+    focusU: 0.74,
+    focusV: 0.44,
+    defaultZoom: 1.85,
+    bladeDark: '#38BDF8',
+    bladeLight: '#0369A1',
+    bladeColorName: 'Biru Cerulean',
+    bladeRationale:
+      'Bilah biru cerulean menyelaraskan pusaran awan fajar dan menajamkan siluet atas huruf.',
+    recommendedPaletteId: 'kejora-navy',
+  },
+  {
+    id: 'nebula-emas',
+    name: 'Nebula Emas',
+    shortName: 'Nebula',
+    tag: 'Nebula Kosmik · Horizontal',
+    src: '/assets/aistudio/download__4__2c3fac5d.jpeg',
+    rotation: -90,
+    naturalWidth: 487,
+    naturalHeight: 867,
+    focusU: 0.36,
+    focusV: 0.4,
+    defaultZoom: 1.55,
+    bladeDark: '#FBBF24',
+    bladeLight: '#1D4ED8',
+    bladeColorName: 'Emas Surya',
+    bladeRationale:
+      'Bilah emas surya menyeimbangkan kabut safir kosmik dengan sorot bintang pagi khas Kejora.',
+    recommendedPaletteId: 'indigo-nebula',
+  },
+];
+
+export interface ComputedTextureFrame {
+  drawW: number;
+  drawH: number;
+  originX: number;
+  originY: number;
+}
+
+/**
+ * Computes exact pre-rotation image dimensions and clamped origin point so that
+ * `<g transform="translate(vbW/2, vbH/2) rotate(-90) translate(-originX, -originY)">`
+ * centers the curated bright artwork band cleanly on the logo with zero blank corners.
+ */
+export function computeHorizontalTextureFrame(
+  texture: LogoTexturePreset,
+  vbW: number,
+  vbH: number,
+  adjust?: TextureAdjust
+): ComputedTextureFrame {
+  const natW = texture.naturalWidth;
+  const natH = texture.naturalHeight;
+  const baseCoverScale = Math.max(vbW / natH, vbH / natW);
+  const effectiveZoom = Math.max(1, texture.defaultZoom * (adjust?.zoomScale ?? 1));
+  const scale = baseCoverScale * effectiveZoom;
+
+  const drawW = natW * scale;
+  const drawH = natH * scale;
+
+  const targetU = Math.min(0.95, Math.max(0.05, texture.focusU + (adjust?.offsetX ?? 0)));
+  const targetV = Math.min(0.95, Math.max(0.05, texture.focusV + (adjust?.offsetY ?? 0)));
+
+  const rawOriginX = (1 - targetV) * drawW;
+  const rawOriginY = targetU * drawH;
+
+  const minOriginX = vbH / 2;
+  const maxOriginX = Math.max(minOriginX, drawW - vbH / 2);
+  const minOriginY = vbW / 2;
+  const maxOriginY = Math.max(minOriginY, drawH - vbW / 2);
+
+  return {
+    drawW,
+    drawH,
+    originX: Math.min(maxOriginX, Math.max(minOriginX, rawOriginX)),
+    originY: Math.min(maxOriginY, Math.max(minOriginY, rawOriginY)),
+  };
+}
+
+export function getTexturePreset(id: LogoTextureId): LogoTexturePreset | null {
+  if (id === 'none') return null;
+  return KEJORA_TEXTURES.find((t) => t.id === id) ?? null;
+}
 
 export interface LogoPalette {
   id: string;
@@ -219,7 +385,7 @@ export const NAVBAR_BLADE_PATH =
 
 // Monogram K overhead tapered blade path (viewBox 0 0 180 180)
 export const MONOGRAM_BLADE_PATH =
-  'M 42 38.5 L 154 29 L 106 150 L 132 41 L 42 41 Z';
+  'M 19 39.2 L 165 28.5 L 95 160 L 138 38.6 L 19 39.9 Z';
 
 export function getVariantViewBox(variant: LogoVariant): { width: number; height: number; viewBox: string } {
   switch (variant) {
@@ -237,11 +403,25 @@ export function getVariantViewBox(variant: LogoVariant): { width: number; height
   }
 }
 
+export function resolveTextureBladeColor(
+  texture: LogoTexturePreset | null,
+  bladeTextureMode: BladeTextureMode,
+  fallbackBladeColor: string,
+  isLightSurface: boolean
+): string {
+  if (!texture || bladeTextureMode === 'texture') return fallbackBladeColor;
+  return isLightSurface ? texture.bladeLight : texture.bladeDark;
+}
+
 interface KejoraLogoProps {
   variant?: LogoVariant;
   wordmarkColor?: string;
   bladeColor?: string;
   subtextColor?: string;
+  textureId?: LogoTextureId;
+  bladeTextureMode?: BladeTextureMode;
+  textureAdjust?: TextureAdjust;
+  isLightSurface?: boolean;
   className?: string;
   showGrid?: boolean;
   ariaLabel?: string;
@@ -252,11 +432,70 @@ export const KejoraLogo: React.FC<KejoraLogoProps> = ({
   wordmarkColor = '#09090B',
   bladeColor = '#09090B',
   subtextColor = '#52525B',
+  textureId = 'none',
+  bladeTextureMode = 'curated',
+  textureAdjust,
+  isLightSurface,
   className = 'w-full h-auto',
   showGrid = false,
   ariaLabel = 'Logo Kejora',
 }) => {
-  const { viewBox } = getVariantViewBox(variant);
+  const uid = useId().replace(/:/g, '');
+  const { width: vbW, height: vbH, viewBox } = getVariantViewBox(variant);
+  const texture = getTexturePreset(textureId);
+  const inferredLight =
+    isLightSurface ??
+    (wordmarkColor.toLowerCase() === '#09090b' || wordmarkColor.toLowerCase() === '#000000');
+
+  const resolvedBladeSolid = resolveTextureBladeColor(
+    texture,
+    bladeTextureMode,
+    bladeColor,
+    inferredLight
+  );
+
+  const maskId = `kejora-tex-mask-${uid}`;
+  const liftFilterId = `kejora-tex-lift-${uid}`;
+  const bladeUsesTexture = Boolean(texture && bladeTextureMode === 'texture');
+  const rimStroke = inferredLight ? 'rgba(9,9,11,0.16)' : 'rgba(255,255,255,0.22)';
+
+  const renderLiftFilterDef = () =>
+    texture && !inferredLight ? (
+      <filter id={liftFilterId} colorInterpolationFilters="sRGB">
+        <feComponentTransfer>
+          <feFuncR type="linear" slope="1.05" intercept="0.065" />
+          <feFuncG type="linear" slope="1.05" intercept="0.065" />
+          <feFuncB type="linear" slope="1.05" intercept="0.065" />
+        </feComponentTransfer>
+      </filter>
+    ) : null;
+
+  // Helper to render the horizontal rotated artwork layer locked to its brightest focal region
+  const renderHorizontalTextureImage = () => {
+    if (!texture) return null;
+    const { drawW, drawH, originX, originY } = computeHorizontalTextureFrame(
+      texture,
+      vbW,
+      vbH,
+      textureAdjust
+    );
+    return (
+      <g mask={`url(#${maskId})`} filter={!inferredLight ? `url(#${liftFilterId})` : undefined}>
+        <g
+          transform={`translate(${vbW / 2}, ${vbH / 2}) rotate(${texture.rotation}) translate(${-originX}, ${-originY})`}
+        >
+          <image
+            href={texture.src}
+            x={0}
+            y={0}
+            width={drawW}
+            height={drawH}
+            preserveAspectRatio="none"
+          />
+        </g>
+      </g>
+    );
+  };
 
   if (variant === 'monogram') {
     return (
@@ -268,20 +507,46 @@ export const KejoraLogo: React.FC<KejoraLogoProps> = ({
         role="img"
         aria-label={ariaLabel}
       >
+        {texture && (
+          <defs>
+            {renderLiftFilterDef()}
+            <mask id={maskId} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width={vbW} height={vbH}>
+              {bladeUsesTexture && <path d={MONOGRAM_BLADE_PATH} fill="white" />}
+              <g transform="translate(45, 52) skewX(-14) scale(0.92)">
+                <path d={KEJORA_GLYPHS[0].d} fill="white" fillRule="evenodd" />
+              </g>
+            </mask>
+          </defs>
+        )}
         {showGrid && (
           <g stroke="currentColor" strokeOpacity="0.16" strokeWidth="0.75">
-            <line x1="0" y1="29" x2="180" y2="29" strokeDasharray="3 3" />
+            <line x1="0" y1="28.5" x2="180" y2="28.5" strokeDasharray="3 3" />
             <line x1="0" y1="52" x2="180" y2="52" strokeDasharray="3 3" />
             <line x1="0" y1="125.6" x2="180" y2="125.6" strokeDasharray="3 3" />
-            <line x1="0" y1="150" x2="180" y2="150" strokeDasharray="3 3" />
-            <line x1="42" y1="0" x2="42" y2="180" strokeDasharray="3 3" />
-            <line x1="154" y1="0" x2="154" y2="180" strokeDasharray="3 3" />
+            <line x1="0" y1="160" x2="180" y2="160" strokeDasharray="3 3" />
+            <line x1="19" y1="0" x2="19" y2="180" strokeDasharray="3 3" />
+            <line x1="165" y1="0" x2="165" y2="180" strokeDasharray="3 3" />
           </g>
         )}
-        <path d={MONOGRAM_BLADE_PATH} fill={bladeColor} />
-        <g transform="translate(52, 52) skewX(-14) scale(0.92)">
-          <path d={KEJORA_GLYPHS[0].d} fill={wordmarkColor} fillRule="evenodd" />
-        </g>
+        {!bladeUsesTexture && <path d={MONOGRAM_BLADE_PATH} fill={resolvedBladeSolid} />}
+        {texture ? (
+          <>
+            {renderHorizontalTextureImage()}
+            <g transform="translate(45, 52) skewX(-14) scale(0.92)" pointerEvents="none">
+              <path
+                d={KEJORA_GLYPHS[0].d}
+                fill="none"
+                stroke={rimStroke}
+                strokeWidth="1.2"
+                strokeLinejoin="miter"
+              />
+            </g>
+          </>
+        ) : (
+          <g transform="translate(45, 52) skewX(-14) scale(0.92)">
+            <path d={KEJORA_GLYPHS[0].d} fill={wordmarkColor} fillRule="evenodd" />
+          </g>
+        )}
       </svg>
     );
   }
@@ -296,6 +561,25 @@ export const KejoraLogo: React.FC<KejoraLogoProps> = ({
         role="img"
         aria-label={ariaLabel}
       >
+        {texture && (
+          <defs>
+            {renderLiftFilterDef()}
+            <mask id={maskId} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width={vbW} height={vbH}>
+              {bladeUsesTexture && <path d={NAVBAR_BLADE_PATH} fill="white" />}
+              <g transform="translate(44, 42) skewX(-14)">
+                {KEJORA_GLYPHS.map((glyph) => (
+                  <path
+                    key={glyph.char}
+                    d={glyph.d}
+                    transform={`translate(${glyph.x}, 0)`}
+                    fill="white"
+                    fillRule="evenodd"
+                  />
+                ))}
+              </g>
+            </mask>
+          </defs>
+        )}
         {showGrid && (
           <g stroke="currentColor" strokeOpacity="0.16" strokeWidth="0.8">
             <line x1="12" y1="16" x2="568" y2="16" strokeDasharray="4 4" />
@@ -306,18 +590,37 @@ export const KejoraLogo: React.FC<KejoraLogoProps> = ({
             <line x1="558" y1="16" x2="496" y2="122" stroke="#2563EB" strokeOpacity="0.4" />
           </g>
         )}
-        <path d={NAVBAR_BLADE_PATH} fill={bladeColor} />
-        <g transform="translate(44, 42) skewX(-14)">
-          {KEJORA_GLYPHS.map((glyph) => (
-            <path
-              key={glyph.char}
-              d={glyph.d}
-              transform={`translate(${glyph.x}, 0)`}
-              fill={wordmarkColor}
-              fillRule="evenodd"
-            />
-          ))}
-        </g>
+        {!bladeUsesTexture && <path d={NAVBAR_BLADE_PATH} fill={resolvedBladeSolid} />}
+        {texture ? (
+          <>
+            {renderHorizontalTextureImage()}
+            <g transform="translate(44, 42) skewX(-14)" pointerEvents="none">
+              {KEJORA_GLYPHS.map((glyph) => (
+                <path
+                  key={`rim-${glyph.char}`}
+                  d={glyph.d}
+                  transform={`translate(${glyph.x}, 0)`}
+                  fill="none"
+                  stroke={rimStroke}
+                  strokeWidth="1.25"
+                  strokeLinejoin="miter"
+                />
+              ))}
+            </g>
+          </>
+        ) : (
+          <g transform="translate(44, 42) skewX(-14)">
+            {KEJORA_GLYPHS.map((glyph) => (
+              <path
+                key={glyph.char}
+                d={glyph.d}
+                transform={`translate(${glyph.x}, 0)`}
+                fill={wordmarkColor}
+                fillRule="evenodd"
+              />
+            ))}
+          </g>
+        )}
       </svg>
     );
   }
@@ -332,33 +635,93 @@ export const KejoraLogo: React.FC<KejoraLogoProps> = ({
         role="img"
         aria-label={ariaLabel}
       >
+        {texture && (
+          <defs>
+            {renderLiftFilterDef()}
+            <mask id={maskId} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width={vbW} height={vbH}>
+              <g transform="translate(104, 12) scale(0.86)">
+                {bladeUsesTexture && <path d={MONOGRAM_BLADE_PATH} fill="white" />}
+                <g transform="translate(45, 52) skewX(-14) scale(0.92)">
+                  <path d={KEJORA_GLYPHS[0].d} fill="white" fillRule="evenodd" />
+                </g>
+              </g>
+              <g transform="translate(63, 180) scale(0.56) skewX(-14)">
+                {KEJORA_GLYPHS.map((glyph) => (
+                  <path
+                    key={glyph.char}
+                    d={glyph.d}
+                    transform={`translate(${glyph.x}, 0)`}
+                    fill="white"
+                    fillRule="evenodd"
+                  />
+                ))}
+              </g>
+            </mask>
+          </defs>
+        )}
         {showGrid && (
           <g stroke="currentColor" strokeOpacity="0.16" strokeWidth="0.8">
             <line x1="180" y1="10" x2="180" y2="270" strokeDasharray="4 4" />
-            <line x1="24" y1="39" x2="336" y2="39" strokeDasharray="4 4" />
-            <line x1="24" y1="143" x2="336" y2="143" strokeDasharray="4 4" />
+            <line x1="24" y1="36.5" x2="336" y2="36.5" strokeDasharray="4 4" />
+            <line x1="24" y1="149.6" x2="336" y2="149.6" strokeDasharray="4 4" />
             <line x1="24" y1="180" x2="336" y2="180" strokeDasharray="4 4" />
             <line x1="24" y1="225" x2="336" y2="225" strokeDasharray="4 4" />
             <line x1="24" y1="249" x2="336" y2="249" strokeDasharray="4 4" />
           </g>
         )}
-        <g transform="translate(102, 14) scale(0.86)">
-          <path d={MONOGRAM_BLADE_PATH} fill={bladeColor} />
-          <g transform="translate(52, 52) skewX(-14) scale(0.92)">
-            <path d={KEJORA_GLYPHS[0].d} fill={wordmarkColor} fillRule="evenodd" />
+        {!bladeUsesTexture && (
+          <g transform="translate(104, 12) scale(0.86)">
+            <path d={MONOGRAM_BLADE_PATH} fill={resolvedBladeSolid} />
           </g>
-        </g>
-        <g transform="translate(63, 180) scale(0.56) skewX(-14)">
-          {KEJORA_GLYPHS.map((glyph) => (
-            <path
-              key={glyph.char}
-              d={glyph.d}
-              transform={`translate(${glyph.x}, 0)`}
-              fill={wordmarkColor}
-              fillRule="evenodd"
-            />
-          ))}
-        </g>
+        )}
+        {texture ? (
+          <>
+            {renderHorizontalTextureImage()}
+            <g transform="translate(104, 12) scale(0.86)" pointerEvents="none">
+              <g transform="translate(45, 52) skewX(-14) scale(0.92)">
+                <path
+                  d={KEJORA_GLYPHS[0].d}
+                  fill="none"
+                  stroke={rimStroke}
+                  strokeWidth="1.4"
+                  strokeLinejoin="miter"
+                />
+              </g>
+            </g>
+            <g transform="translate(63, 180) scale(0.56) skewX(-14)" pointerEvents="none">
+              {KEJORA_GLYPHS.map((glyph) => (
+                <path
+                  key={`rim-${glyph.char}`}
+                  d={glyph.d}
+                  transform={`translate(${glyph.x}, 0)`}
+                  fill="none"
+                  stroke={rimStroke}
+                  strokeWidth="1.9"
+                  strokeLinejoin="miter"
+                />
+              ))}
+            </g>
+          </>
+        ) : (
+          <>
+            <g transform="translate(104, 12) scale(0.86)">
+              <g transform="translate(45, 52) skewX(-14) scale(0.92)">
+                <path d={KEJORA_GLYPHS[0].d} fill={wordmarkColor} fillRule="evenodd" />
+              </g>
+            </g>
+            <g transform="translate(63, 180) scale(0.56) skewX(-14)">
+              {KEJORA_GLYPHS.map((glyph) => (
+                <path
+                  key={glyph.char}
+                  d={glyph.d}
+                  transform={`translate(${glyph.x}, 0)`}
+                  fill={wordmarkColor}
+                  fillRule="evenodd"
+                />
+              ))}
+            </g>
+          </>
+        )}
         <g transform="translate(67, 238) scale(0.78) skewX(-14)">
           {TECHNOLOGIES_PATHS.map((glyph, idx) => (
             <path
@@ -383,6 +746,25 @@ export const KejoraLogo: React.FC<KejoraLogoProps> = ({
       role="img"
       aria-label={ariaLabel}
     >
+      {texture && (
+        <defs>
+          {renderLiftFilterDef()}
+          <mask id={maskId} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width={vbW} height={vbH}>
+            {bladeUsesTexture && <path d={KEJORA_BLADE_PATH} fill="white" />}
+            <g transform="translate(56, 48) skewX(-14)">
+              {KEJORA_GLYPHS.map((glyph) => (
+                <path
+                  key={glyph.char}
+                  d={glyph.d}
+                  transform={`translate(${glyph.x}, 0)`}
+                  fill="white"
+                  fillRule="evenodd"
+                />
+              ))}
+            </g>
+          </mask>
+        </defs>
+      )}
       {showGrid && (
         <g stroke="currentColor" strokeOpacity="0.16" strokeWidth="0.8">
           <line x1="16" y1="20" x2="620" y2="20" strokeDasharray="4 4" />
@@ -397,20 +779,39 @@ export const KejoraLogo: React.FC<KejoraLogoProps> = ({
       )}
 
       {/* Signature overhead aerodynamic blade */}
-      <path d={KEJORA_BLADE_PATH} fill={bladeColor} />
+      {!bladeUsesTexture && <path d={KEJORA_BLADE_PATH} fill={resolvedBladeSolid} />}
 
-      {/* Custom geometric slanted KEJORA wordmark */}
-      <g transform="translate(56, 48) skewX(-14)">
-        {KEJORA_GLYPHS.map((glyph) => (
-          <path
-            key={glyph.char}
-            d={glyph.d}
-            transform={`translate(${glyph.x}, 0)`}
-            fill={wordmarkColor}
-            fillRule="evenodd"
-          />
-        ))}
-      </g>
+      {/* Custom geometric slanted KEJORA wordmark (solid or horizontal texture fill) */}
+      {texture ? (
+        <>
+          {renderHorizontalTextureImage()}
+          <g transform="translate(56, 48) skewX(-14)" pointerEvents="none">
+            {KEJORA_GLYPHS.map((glyph) => (
+              <path
+                key={`rim-${glyph.char}`}
+                d={glyph.d}
+                transform={`translate(${glyph.x}, 0)`}
+                fill="none"
+                stroke={rimStroke}
+                strokeWidth="1.25"
+                strokeLinejoin="miter"
+              />
+            ))}
+          </g>
+        </>
+      ) : (
+        <g transform="translate(56, 48) skewX(-14)">
+          {KEJORA_GLYPHS.map((glyph) => (
+            <path
+              key={glyph.char}
+              d={glyph.d}
+              transform={`translate(${glyph.x}, 0)`}
+              fill={wordmarkColor}
+              fillRule="evenodd"
+            />
+          ))}
+        </g>
+      )}
 
       {/* Optional outlined TECHNOLOGIES sub-wordmark */}
       {variant === 'technologies' && (
@@ -437,22 +838,51 @@ export function buildStandaloneSvgString({
   bladeColor,
   subtextColor,
   backgroundColor,
+  embeddedTextureDataUrl,
+  bladeTextureMode = 'curated',
+  isLightSurface = false,
 }: {
   variant: LogoVariant;
   wordmarkColor: string;
   bladeColor: string;
   subtextColor: string;
   backgroundColor?: string | null;
+  embeddedTextureDataUrl?: string | null;
+  bladeTextureMode?: BladeTextureMode;
+  isLightSurface?: boolean;
 }): string {
   const { width, height, viewBox } = getVariantViewBox(variant);
+  const useTexture = Boolean(embeddedTextureDataUrl);
+  const bladeUsesTexture = useTexture && bladeTextureMode === 'texture';
+  const rimStroke = isLightSurface ? 'rgba(9,9,11,0.16)' : 'rgba(255,255,255,0.22)';
+
+  const buildTextureLayer = (maskBody: string) => `  <defs>
+    <mask id="kejora-tex-mask" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">
+${maskBody}
+    </mask>
+  </defs>`;
+
+  const texImageTag = `  <image href="${embeddedTextureDataUrl}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="none" mask="url(#kejora-tex-mask)" />`;
 
   if (variant === 'monogram') {
     const bgRect = backgroundColor
       ? `  <rect width="180" height="180" rx="28" fill="${backgroundColor}" />\n`
       : '';
+    if (useTexture) {
+      const maskBody = `${bladeUsesTexture ? `      <path d="${MONOGRAM_BLADE_PATH}" fill="white" />\n` : ''}      <g transform="translate(45, 52) skewX(-14) scale(0.92)">
+        <path d="${KEJORA_GLYPHS[0].d}" fill="white" fill-rule="evenodd" />
+      </g>`;
+      return `<svg width="1024" height="1024" viewBox="${viewBox}" fill="none" xmlns="http://www.w3.org/2000/svg">
+${buildTextureLayer(maskBody)}
+${bgRect}${!bladeUsesTexture ? `  <path d="${MONOGRAM_BLADE_PATH}" fill="${bladeColor}" />\n` : ''}${texImageTag}
+  <g transform="translate(45, 52) skewX(-14) scale(0.92)">
+    <path d="${KEJORA_GLYPHS[0].d}" fill="none" stroke="${rimStroke}" stroke-width="1.2" />
+  </g>
+</svg>`;
+    }
     return `<svg width="1024" height="1024" viewBox="${viewBox}" fill="none" xmlns="http://www.w3.org/2000/svg">
 ${bgRect}  <path d="${MONOGRAM_BLADE_PATH}" fill="${bladeColor}" />
-  <g transform="translate(52, 52) skewX(-14) scale(0.92)">
+  <g transform="translate(45, 52) skewX(-14) scale(0.92)">
     <path d="${KEJORA_GLYPHS[0].d}" fill="${wordmarkColor}" fill-rule="evenodd" />
   </g>
 </svg>`;
@@ -462,6 +892,22 @@ ${bgRect}  <path d="${MONOGRAM_BLADE_PATH}" fill="${bladeColor}" />
     const bgRect = backgroundColor
       ? `  <rect width="${width}" height="${height}" fill="${backgroundColor}" />\n`
       : '';
+    if (useTexture) {
+      const whiteLetters = KEJORA_GLYPHS.map(
+        (g) => `        <path d="${g.d}" transform="translate(${g.x}, 0)" fill="white" fill-rule="evenodd" />`
+      ).join('\n');
+      const rimLetters = KEJORA_GLYPHS.map(
+        (g) => `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="none" stroke="${rimStroke}" stroke-width="1.25" />`
+      ).join('\n');
+      const maskBody = `${bladeUsesTexture ? `      <path d="${NAVBAR_BLADE_PATH}" fill="white" />\n` : ''}      <g transform="translate(44, 42) skewX(-14)">\n${whiteLetters}\n      </g>`;
+      return `<svg width="${width * 2}" height="${height * 2}" viewBox="${viewBox}" fill="none" xmlns="http://www.w3.org/2000/svg">
+${buildTextureLayer(maskBody)}
+${bgRect}${!bladeUsesTexture ? `  <path d="${NAVBAR_BLADE_PATH}" fill="${bladeColor}" />\n` : ''}${texImageTag}
+  <g transform="translate(44, 42) skewX(-14)">
+${rimLetters}
+  </g>
+</svg>`;
+    }
     const lettersMarkup = KEJORA_GLYPHS.map(
       (g) =>
         `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="${wordmarkColor}" fill-rule="evenodd" />`
@@ -478,18 +924,49 @@ ${lettersMarkup}
     const bgRect = backgroundColor
       ? `  <rect width="${width}" height="${height}" rx="20" fill="${backgroundColor}" />\n`
       : '';
-    const lettersMarkup = KEJORA_GLYPHS.map(
-      (g) =>
-        `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="${wordmarkColor}" fill-rule="evenodd" />`
-    ).join('\n');
     const subMarkup = TECHNOLOGIES_PATHS.map(
       (g) =>
         `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="${subtextColor}" fill-rule="evenodd" />`
     ).join('\n');
+    if (useTexture) {
+      const whiteLetters = KEJORA_GLYPHS.map(
+        (g) => `        <path d="${g.d}" transform="translate(${g.x}, 0)" fill="white" fill-rule="evenodd" />`
+      ).join('\n');
+      const rimLetters = KEJORA_GLYPHS.map(
+        (g) => `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="none" stroke="${rimStroke}" stroke-width="1.9" />`
+      ).join('\n');
+      const maskBody = `      <g transform="translate(104, 12) scale(0.86)">
+${bladeUsesTexture ? `        <path d="${MONOGRAM_BLADE_PATH}" fill="white" />\n` : ''}        <g transform="translate(45, 52) skewX(-14) scale(0.92)">
+          <path d="${KEJORA_GLYPHS[0].d}" fill="white" fill-rule="evenodd" />
+        </g>
+      </g>
+      <g transform="translate(63, 180) scale(0.56) skewX(-14)">
+${whiteLetters}
+      </g>`;
+      return `<svg width="${width * 3}" height="${height * 3}" viewBox="${viewBox}" fill="none" xmlns="http://www.w3.org/2000/svg">
+${buildTextureLayer(maskBody)}
+${bgRect}${!bladeUsesTexture ? `  <g transform="translate(104, 12) scale(0.86)"><path d="${MONOGRAM_BLADE_PATH}" fill="${bladeColor}" /></g>\n` : ''}${texImageTag}
+  <g transform="translate(104, 12) scale(0.86)">
+    <g transform="translate(45, 52) skewX(-14) scale(0.92)">
+      <path d="${KEJORA_GLYPHS[0].d}" fill="none" stroke="${rimStroke}" stroke-width="1.4" />
+    </g>
+  </g>
+  <g transform="translate(63, 180) scale(0.56) skewX(-14)">
+${rimLetters}
+  </g>
+  <g transform="translate(67, 238) scale(0.78) skewX(-14)">
+${subMarkup}
+  </g>
+</svg>`;
+    }
+    const lettersMarkup = KEJORA_GLYPHS.map(
+      (g) =>
+        `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="${wordmarkColor}" fill-rule="evenodd" />`
+    ).join('\n');
     return `<svg width="${width * 3}" height="${height * 3}" viewBox="${viewBox}" fill="none" xmlns="http://www.w3.org/2000/svg">
-${bgRect}  <g transform="translate(102, 14) scale(0.86)">
+${bgRect}  <g transform="translate(104, 12) scale(0.86)">
     <path d="${MONOGRAM_BLADE_PATH}" fill="${bladeColor}" />
-    <g transform="translate(52, 52) skewX(-14) scale(0.92)">
+    <g transform="translate(45, 52) skewX(-14) scale(0.92)">
       <path d="${KEJORA_GLYPHS[0].d}" fill="${wordmarkColor}" fill-rule="evenodd" />
     </g>
   </g>
@@ -505,10 +982,6 @@ ${subMarkup}
   const bgRect = backgroundColor
     ? `  <rect width="${width}" height="${height}" fill="${backgroundColor}" />\n`
     : '';
-  const lettersMarkup = KEJORA_GLYPHS.map(
-    (g) =>
-      `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="${wordmarkColor}" fill-rule="evenodd" />`
-  ).join('\n');
   const subMarkup =
     variant === 'technologies'
       ? `\n  <g transform="translate(46, 146) skewX(-14)">\n${TECHNOLOGIES_PATHS.map(
@@ -516,6 +989,28 @@ ${subMarkup}
             `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="${subtextColor}" fill-rule="evenodd" />`
         ).join('\n')}\n  </g>`
       : '';
+
+  if (useTexture) {
+    const whiteLetters = KEJORA_GLYPHS.map(
+      (g) => `        <path d="${g.d}" transform="translate(${g.x}, 0)" fill="white" fill-rule="evenodd" />`
+    ).join('\n');
+    const rimLetters = KEJORA_GLYPHS.map(
+      (g) => `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="none" stroke="${rimStroke}" stroke-width="1.25" />`
+    ).join('\n');
+    const maskBody = `${bladeUsesTexture ? `      <path d="${KEJORA_BLADE_PATH}" fill="white" />\n` : ''}      <g transform="translate(56, 48) skewX(-14)">\n${whiteLetters}\n      </g>`;
+    return `<svg width="${width * 2}" height="${height * 2}" viewBox="${viewBox}" fill="none" xmlns="http://www.w3.org/2000/svg">
+${buildTextureLayer(maskBody)}
+${bgRect}${!bladeUsesTexture ? `  <path d="${KEJORA_BLADE_PATH}" fill="${bladeColor}" />\n` : ''}${texImageTag}
+  <g transform="translate(56, 48) skewX(-14)">
+${rimLetters}
+  </g>${subMarkup}
+</svg>`;
+  }
+
+  const lettersMarkup = KEJORA_GLYPHS.map(
+    (g) =>
+      `    <path d="${g.d}" transform="translate(${g.x}, 0)" fill="${wordmarkColor}" fill-rule="evenodd" />`
+  ).join('\n');
 
   return `<svg width="${width * 2}" height="${height * 2}" viewBox="${viewBox}" fill="none" xmlns="http://www.w3.org/2000/svg">
 ${bgRect}  <path d="${KEJORA_BLADE_PATH}" fill="${bladeColor}" />
